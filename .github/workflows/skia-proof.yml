@@ -1,0 +1,107 @@
+name: skia-proof
+
+# SPIKE ONLY (2027-01-01, zulcoding fork): prove a real Tenun scene
+# (Counter + Gallery home display-list JSON) renders through the Rust
+# skia-host (skia-safe CPU raster) to PNG, with cold/warm timing and
+# binary size. Not a feature PR; no merge/deploy/publish.
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/skia-proof-20270101]
+
+jobs:
+  skia-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve gcc include dir for bindgen
+        run: echo "BINDGEN_EXTRA_CLANG_ARGS=-I$(gcc -print-file-name=include)" >> "$GITHUB_ENV"
+      - name: Install Skia link deps + fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfreetype6-dev libfontconfig1-dev fonts-dejavu-core fonts-noto-color-emoji || \
+            sudo apt-get install -y libfreetype6-dev libfontconfig1-dev fonts-dejavu-core
+          fc-list | head -n 20
+      - name: Generate real scenes (Counter + Gallery home)
+        run: |
+          bun install --frozen-lockfile
+          mkdir -p skia-proof-out
+          bun spikes/skia-proof-20270101/gen-scenes.ts skia-proof-out | tee skia-proof-out/scene-summary.log
+          ls -l skia-proof-out
+      - name: Build skia-host (release, examples + cdylib)
+        run: |
+          time cargo build --release --manifest-path engine/render/skia-host/Cargo.toml --examples --lib 2>&1 | tee skia-proof-out/cargo-build.log
+          ls -l engine/render/skia-host/target/release/examples/scene-png \
+                engine/render/skia-host/target/release/examples/raster-bench \
+                engine/render/skia-host/target/release/libtenun_skia_host.so | tee skia-proof-out/binary-sizes.txt
+          du -h engine/render/skia-host/target/release/examples/scene-png \
+                engine/render/skia-host/target/release/libtenun_skia_host.so
+      - name: Render PNGs + cold/warm timing (CPU raster, no GPU)
+        run: |
+          BIN=engine/render/skia-host/target/release/examples/scene-png
+          echo "== counter 780x1688 (2x of 390x844 design) =="
+          time "$BIN" --scene skia-proof-out/counter-scene.json --width 780 --height 1688 \
+            --out skia-proof-out/counter-skia.png --frames 120 | tee skia-proof-out/counter-render.json
+          echo "== gallery-home 780x1688 =="
+          time "$BIN" --scene skia-proof-out/gallery-home-scene.json --width 780 --height 1688 \
+            --out skia-proof-out/gallery-home-skia.png --frames 120 | tee skia-proof-out/gallery-home-render.json
+          echo "== notch fixture 760x560 =="
+          time "$BIN" --scene benchmarks/raster/notch-scene.json --width 760 --height 560 \
+            --out skia-proof-out/notch-skia.png --frames 120 | tee skia-proof-out/notch-render.json
+      - name: Existing raster-bench (600 frames) on same scenes
+        run: |
+          BIN=engine/render/skia-host/target/release/examples/raster-bench
+          "$BIN" --scene skia-proof-out/counter-scene.json --width 780 --height 1688 --frames 600 --warmup 60 | tee skia-proof-out/counter-bench.json
+          "$BIN" --scene skia-proof-out/gallery-home-scene.json --width 780 --height 1688 --frames 600 --warmup 60 | tee skia-proof-out/gallery-home-bench.json
+          "$BIN" --scene benchmarks/raster/notch-scene.json --width 760 --height 560 --frames 600 --warmup 60 --decompose | tee skia-proof-out/notch-bench.json
+      - name: skia-host unit tests (release)
+        run: cargo test --release --manifest-path engine/render/skia-host/Cargo.toml 2>&1 | tee skia-proof-out/cargo-test.log
+      - name: Structural check (PNG dims, op coverage vs supported set)
+        run: |
+          python3 - <<'PY' | tee skia-proof-out/structural.txt
+          import json, struct, collections, pathlib
+          supported = {"rect","outline","text","circle","ring","line","gradient","text-input","scroll-region"}
+          for name in ["counter-scene","gallery-home-scene"]:
+              s = json.load(open(f"skia-proof-out/{name}.json"))
+              kinds = collections.Counter()
+              def walk(ops, p=""):
+                  for o in ops:
+                      kinds[p+o["op"]] += 1
+                      if "ops" in o: walk(o["ops"], "scroll-region/")
+              walk(s["ops"])
+              unsupported = [k for k in kinds if k.split("/")[-1] not in supported]
+              print(name, "designWidth", s["designWidth"], "contentHeight", s["contentHeight"],
+                    "background", s["background"], "ops", len(s["ops"]), dict(kinds),
+                    "unsupported", unsupported, "taps", len(s.get("taps",[])))
+          for png in sorted(pathlib.Path("skia-proof-out").glob("*.png")):
+              data = png.read_bytes()
+              assert data[:8] == b"\x89PNG\r\n\x1a\n", png
+              w,h = struct.unpack(">II", data[16:24])
+              print(png.name, f"{w}x{h}", len(data), "bytes")
+          PY
+          sha256sum skia-proof-out/*.png skia-proof-out/*-scene.json | tee skia-proof-out/sha256.txt
+          uname -a; nproc; grep -m1 "model name" /proc/cpuinfo || true
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Skia proof spike (CPU raster, no GPU)"
+            echo '```'
+            cat skia-proof-out/scene-summary.log 2>/dev/null || true
+            cat skia-proof-out/*-render.json 2>/dev/null || true
+            cat skia-proof-out/*-bench.json 2>/dev/null || true
+            cat skia-proof-out/binary-sizes.txt 2>/dev/null || true
+            cat skia-proof-out/structural.txt 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skia-proof-${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: skia-proof-out/
+          if-no-files-found: warn
