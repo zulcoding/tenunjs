@@ -36,6 +36,7 @@
       "devDependencies": {
         "@tenunjs-examples/test-support": "workspace:*",
         "@tenunjs/cli": "workspace:*",
+        "@tenunjs/testkit": "workspace:*",
       },
     },
     "examples/flutter-showcase": {
@@ -274,6 +275,14 @@
       "name": "@tenunjs/protocol",
       "version": "0.1.0",
     },
+    "packages/testkit": {
+      "name": "@tenunjs/testkit",
+      "version": "0.1.0",
+      "dependencies": {
+        "@tenunjs/core": "workspace:*",
+        "@tenunjs/widgets": "workspace:*",
+      },
+    },
     "packages/widgets": {
       "name": "@tenunjs/widgets",
       "version": "0.1.0",
@@ -330,6 +339,8 @@
     "@tenunjs/platform": ["@tenunjs/platform@workspace:packages/platform"],
 
     "@tenunjs/protocol": ["@tenunjs/protocol@workspace:packages/protocol"],
+
+    "@tenunjs/testkit": ["@tenunjs/testkit@workspace:packages/testkit"],
 
     "@tenunjs/widgets": ["@tenunjs/widgets@workspace:packages/widgets"],
 
