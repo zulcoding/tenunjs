@@ -47,8 +47,8 @@ jobs:
           echo "== counter 780x1688 (2x of 390x844 design) =="
           time "$BIN" --scene skia-proof-out/counter-scene.json --width 780 --height 1688 \
             --out skia-proof-out/counter-skia.png --frames 120 | tee skia-proof-out/counter-render.json
-          echo "== gallery-home 780x1688 =="
-          time "$BIN" --scene skia-proof-out/gallery-home-scene.json --width 780 --height 1688 \
+          echo "== gallery-home 720x1280 (design width) =="
+          time "$BIN" --scene skia-proof-out/gallery-home-scene.json --width 720 --height 1280 \
             --out skia-proof-out/gallery-home-skia.png --frames 120 | tee skia-proof-out/gallery-home-render.json
           echo "== notch fixture 760x560 =="
           time "$BIN" --scene benchmarks/raster/notch-scene.json --width 760 --height 560 \
@@ -57,7 +57,7 @@ jobs:
         run: |
           BIN=engine/render/skia-host/target/release/examples/raster-bench
           "$BIN" --scene skia-proof-out/counter-scene.json --width 780 --height 1688 --frames 600 --warmup 60 | tee skia-proof-out/counter-bench.json
-          "$BIN" --scene skia-proof-out/gallery-home-scene.json --width 780 --height 1688 --frames 600 --warmup 60 | tee skia-proof-out/gallery-home-bench.json
+          "$BIN" --scene skia-proof-out/gallery-home-scene.json --width 720 --height 1280 --frames 600 --warmup 60 | tee skia-proof-out/gallery-home-bench.json
           "$BIN" --scene benchmarks/raster/notch-scene.json --width 760 --height 560 --frames 600 --warmup 60 --decompose | tee skia-proof-out/notch-bench.json
       - name: skia-host unit tests (release)
         run: cargo test --release --manifest-path engine/render/skia-host/Cargo.toml 2>&1 | tee skia-proof-out/cargo-test.log
