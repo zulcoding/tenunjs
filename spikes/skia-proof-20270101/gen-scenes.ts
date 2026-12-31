@@ -59,10 +59,14 @@ async function main() {
   };
 
   // Gallery home: rich hub (gradient hero, list tiles, avatars).
+  // Authored at the framework DESIGN_WIDTH 720 (display-list default);
+  // at 390 its hero/tile text overflows in the SCENE itself (layout,
+  // not painter) — render at its design width for a fair Skia proof.
+  const galleryViewport = { width: 720, height: 1280 };
   const gallery = mountScreen(HomeScreen, { services: { navigate: () => {} } });
   const galleryTree = gallery.render();
   if (!galleryTree) throw new Error("gallery view() returned null");
-  const galleryScene = layoutScreen(galleryTheme, galleryTree, viewport).scene;
+  const galleryScene = layoutScreen(galleryTheme, galleryTree, galleryViewport).scene;
   writeFileSync(join(outDir, "gallery-home-scene.json"), JSON.stringify(galleryScene, null, 2));
   summary.galleryHome = {
     designWidth: galleryScene.designWidth,
